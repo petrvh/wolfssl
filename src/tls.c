@@ -13716,6 +13716,176 @@ int TLSX_SupportExtensions(WOLFSSL* ssl) {
     return ssl && (IsTLS(ssl) || ssl->version.major == DTLS_MAJOR);
 }
 
+#if defined(OPENSSL_EXTRA) && defined(HAVE_CUSTOM_TLS_EXTENSIONS)
+enum {
+    WOLFSSL_CUSTOM_EXT_SIDE_CLIENT = 0,
+    WOLFSSL_CUSTOM_EXT_SIDE_SERVER = 1
+};
+
+static int TLSX_CustomExtMatchWrite(const WOLFSSL* ssl,
+        const WOLFSSL_CUSTOM_EXTENSION* ext, byte msgType)
+{
+    if (ssl == NULL || ext == NULL)
+        return 0;
+
+    if (ssl->options.side == WOLFSSL_CLIENT_END) {
+        return (ext->side == WOLFSSL_CUSTOM_EXT_SIDE_CLIENT) &&
+               (msgType == client_hello);
+    }
+
+    if (ssl->options.side == WOLFSSL_SERVER_END) {
+        return (ext->side == WOLFSSL_CUSTOM_EXT_SIDE_SERVER) &&
+               (msgType == server_hello || msgType == encrypted_extensions ||
+                msgType == hello_retry_request);
+    }
+
+    return 0;
+}
+
+static int TLSX_CustomExtMatchParse(const WOLFSSL* ssl,
+        const WOLFSSL_CUSTOM_EXTENSION* ext, byte msgType)
+{
+    if (ssl == NULL || ext == NULL)
+        return 0;
+
+    if (ssl->options.side == WOLFSSL_CLIENT_END) {
+        return (ext->side == WOLFSSL_CUSTOM_EXT_SIDE_CLIENT) &&
+               (msgType == server_hello || msgType == encrypted_extensions ||
+                msgType == hello_retry_request);
+    }
+
+    if (ssl->options.side == WOLFSSL_SERVER_END) {
+        return (ext->side == WOLFSSL_CUSTOM_EXT_SIDE_SERVER) &&
+               (msgType == client_hello);
+    }
+
+    return 0;
+}
+
+static int TLSX_CustomExtGetSize(WOLFSSL* ssl, byte msgType, word16* pLength)
+{
+    int ret = 0;
+    byte i;
+
+    if (ssl == NULL || ssl->ctx == NULL || pLength == NULL)
+        return 0;
+
+    for (i = 0; i < ssl->ctx->customExtensionsCount; i++) {
+        const WOLFSSL_CUSTOM_EXTENSION* ext = &ssl->ctx->customExtensions[i];
+        const unsigned char* out = NULL;
+        size_t outLen = 0;
+        int alert = 0;
+        int cbRet;
+
+        if (!TLSX_CustomExtMatchWrite(ssl, ext, msgType) || ext->addCb == NULL)
+            continue;
+
+        cbRet = ext->addCb(ssl, ext->extType, &out, &outLen, &alert,
+                ext->addArg);
+        if (cbRet == 0)
+            continue;
+        if (cbRet != 1 || outLen > 0xffffU || (outLen > 0 && out == NULL)) {
+            ret = BUFFER_ERROR;
+        }
+        else {
+            *pLength += (word16)(HELLO_EXT_TYPE_SZ + OPAQUE16_LEN + outLen);
+        }
+
+        if (ext->freeCb != NULL) {
+            ext->freeCb(ssl, ext->extType, out, ext->addArg);
+        }
+
+        if (ret != 0)
+            break;
+    }
+
+    return ret;
+}
+
+static int TLSX_CustomExtWrite(WOLFSSL* ssl, byte* output, byte msgType,
+        word16* pOffset)
+{
+    int ret = 0;
+    byte i;
+
+    if (ssl == NULL || ssl->ctx == NULL || output == NULL || pOffset == NULL)
+        return 0;
+
+    for (i = 0; i < ssl->ctx->customExtensionsCount; i++) {
+        const WOLFSSL_CUSTOM_EXTENSION* ext = &ssl->ctx->customExtensions[i];
+        const unsigned char* out = NULL;
+        size_t outLen = 0;
+        int alert = 0;
+        int cbRet;
+
+        if (!TLSX_CustomExtMatchWrite(ssl, ext, msgType) || ext->addCb == NULL)
+            continue;
+
+        cbRet = ext->addCb(ssl, ext->extType, &out, &outLen, &alert,
+                ext->addArg);
+        if (cbRet == 0)
+            continue;
+        if (cbRet != 1 || outLen > 0xffffU || (outLen > 0 && out == NULL)) {
+            ret = BUFFER_ERROR;
+        }
+        else {
+            c16toa(ext->extType, output + *pOffset);
+            *pOffset += HELLO_EXT_TYPE_SZ;
+            c16toa((word16)outLen, output + *pOffset);
+            *pOffset += OPAQUE16_LEN;
+            if (outLen > 0) {
+                XMEMCPY(output + *pOffset, out, outLen);
+                *pOffset += (word16)outLen;
+            }
+        }
+
+        if (ext->freeCb != NULL) {
+            ext->freeCb(ssl, ext->extType, out, ext->addArg);
+        }
+
+        if (ret != 0)
+            break;
+    }
+
+    return ret;
+}
+
+static int TLSX_CustomExtParse(WOLFSSL* ssl, word16 type, const byte* input,
+        word16 size, byte msgType, int* handled)
+{
+    byte i;
+
+    if (handled != NULL)
+        *handled = 0;
+
+    if (ssl == NULL || ssl->ctx == NULL)
+        return 0;
+
+    for (i = 0; i < ssl->ctx->customExtensionsCount; i++) {
+        const WOLFSSL_CUSTOM_EXTENSION* ext = &ssl->ctx->customExtensions[i];
+        int alert = 0;
+        int cbRet;
+
+        if (ext->extType != type || !TLSX_CustomExtMatchParse(ssl, ext, msgType))
+            continue;
+
+        if (handled != NULL)
+            *handled = 1;
+
+        if (ext->parseCb == NULL)
+            return 0;
+
+        cbRet = ext->parseCb(ssl, type, input, size, &alert, ext->parseArg);
+        if (cbRet == 1)
+            return 0;
+
+        return EXT_NOT_ALLOWED;
+    }
+
+    return 0;
+}
+#endif /* OPENSSL_EXTRA */
+
 /** Tells the buffered size of the extensions in a list. */
 static int TLSX_GetSize(TLSX* list, byte* semaphore, byte msgType,
                         word16* pLength)
@@ -15187,6 +15357,12 @@ int TLSX_GetRequestSize(WOLFSSL* ssl, byte msgType, word32* pLength)
         }
     }
 
+#if defined(OPENSSL_EXTRA) && defined(HAVE_CUSTOM_TLS_EXTENSIONS)
+    ret = TLSX_CustomExtGetSize(ssl, msgType, &length);
+    if (ret != 0)
+        return ret;
+#endif
+
 #ifdef HAVE_EXTENDED_MASTER
     if (msgType == client_hello && ssl->options.haveEMS &&
                   (!IsAtLeastTLSv1_3(ssl->version) || ssl->options.downgrade)) {
@@ -15374,6 +15550,12 @@ int TLSX_WriteRequest(WOLFSSL* ssl, byte* output, byte msgType, word32* pOffset)
         }
     }
 
+#if defined(OPENSSL_EXTRA) && defined(HAVE_CUSTOM_TLS_EXTENSIONS)
+    ret = TLSX_CustomExtWrite(ssl, output, msgType, &offset);
+    if (ret != 0)
+        return ret;
+#endif
+
 #ifdef HAVE_EXTENDED_MASTER
     if (msgType == client_hello && ssl->options.haveEMS &&
                   (!IsAtLeastTLSv1_3(ssl->version) || ssl->options.downgrade)) {
@@ -15545,6 +15727,12 @@ int TLSX_GetResponseSize(WOLFSSL* ssl, byte msgType, word16* pLength)
             return ret;
     }
 
+#if defined(OPENSSL_EXTRA) && defined(HAVE_CUSTOM_TLS_EXTENSIONS)
+    ret = TLSX_CustomExtGetSize(ssl, msgType, &length);
+    if (ret != 0)
+        return ret;
+#endif
+
     /* All the response data is set at the ssl object only, so no ctx here. */
 
     if (length || msgType != server_hello)
@@ -15690,6 +15878,12 @@ int TLSX_WriteResponse(WOLFSSL *ssl, byte* output, byte msgType, word16* pOffset
                          msgType, &offset);
         if (ret != 0)
             return ret;
+
+    #if defined(OPENSSL_EXTRA) && defined(HAVE_CUSTOM_TLS_EXTENSIONS)
+        ret = TLSX_CustomExtWrite(ssl, output, msgType, &offset);
+        if (ret != 0)
+            return ret;
+    #endif
 
 #if defined(WOLFSSL_TLS13) && defined(WOLFSSL_SEND_HRR_COOKIE)
         if (msgType == hello_retry_request) {
@@ -15971,6 +16165,20 @@ int TLSX_Parse(WOLFSSL* ssl, const byte* input, word16 length, byte msgType,
 
         if (length - offset < size)
             return BUFFER_ERROR;
+
+#if defined(OPENSSL_EXTRA) && defined(HAVE_CUSTOM_TLS_EXTENSIONS)
+        {
+            int handled = 0;
+            ret = TLSX_CustomExtParse(ssl, type, input + offset, size, msgType,
+                    &handled);
+            if (ret != 0)
+                return ret;
+            if (handled) {
+                offset += size;
+                continue;
+            }
+        }
+#endif
 
         /* Check minimum size required for TLSX, even if disabled */
         switch (msgType) {

@@ -1594,11 +1594,17 @@ typedef WOLFSSL_SRTP_PROTECTION_PROFILE      SRTP_PROTECTION_PROFILE;
 #define SSL_CTX_set_tlsext_servername_callback wolfSSL_CTX_set_tlsext_servername_callback
 #define SSL_CTX_set_tlsext_servername_arg wolfSSL_CTX_set_servername_arg
 
+#if defined(OPENSSL_EXTRA) && defined(HAVE_TLS_EXTENSIONS) && defined(HAVE_CUSTOM_TLS_EXTENSIONS)
+#define SSL_CTX_add_client_custom_ext wolfSSL_CTX_add_client_custom_ext
+#define SSL_CTX_add_server_custom_ext wolfSSL_CTX_add_server_custom_ext
+#else
+#define SSL_CTX_add_client_custom_ext(ctx, ext_type, add_cb, free_cb, add_arg, parse_cb, parse_arg) 0
+#define SSL_CTX_add_server_custom_ext(ctx, ext_type, add_cb, free_cb, add_arg, parse_cb, parse_arg) 0
+#endif
+
 #define PSK_MAX_PSK_LEN                 256
 #define PSK_MAX_IDENTITY_LEN            128
 #define SSL_CTX_clear_options           wolfSSL_CTX_clear_options
-
-#define SSL_CTX_add_server_custom_ext(ctx, ext_type, add_cb, free_cb, add_arg, parse_cb, parse_arg) 0
 
 #define SSL_get0_verified_chain         wolfSSL_get0_verified_chain
 #define X509_chain_up_ref               wolfSSL_X509_chain_up_ref

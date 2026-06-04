@@ -3732,6 +3732,18 @@ enum SetCBIO {
     WOLFSSL_CBIO_RECV = 0x1,
     WOLFSSL_CBIO_SEND = 0x2,
 };
+
+#if defined(HAVE_TLS_EXTENSIONS) && defined(HAVE_CUSTOM_TLS_EXTENSIONS)
+typedef struct WOLFSSL_CUSTOM_EXTENSION {
+    word16 extType;
+    byte side;
+    wolfSSL_custom_ext_add_cb addCb;
+    wolfSSL_custom_ext_free_cb freeCb;
+    void* addArg;
+    wolfSSL_custom_ext_parse_cb parseCb;
+    void* parseArg;
+} WOLFSSL_CUSTOM_EXTENSION;
+#endif
 #endif
 
 #ifdef WOLFSSL_STATIC_EPHEMERAL
@@ -4033,6 +4045,10 @@ struct WOLFSSL_CTX {
     int             devId;              /* async device id to use */
 #ifdef HAVE_TLS_EXTENSIONS
     TLSX* extensions;                  /* RFC 6066 TLS Extensions data */
+#if defined(OPENSSL_EXTRA) && defined(HAVE_CUSTOM_TLS_EXTENSIONS)
+    WOLFSSL_CUSTOM_EXTENSION customExtensions[WOLFSSL_MAX_CUSTOM_EXTENSIONS];
+    byte customExtensionsCount;
+#endif
     #ifndef NO_WOLFSSL_SERVER
         #if defined(HAVE_CERTIFICATE_STATUS_REQUEST) \
          || defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2)

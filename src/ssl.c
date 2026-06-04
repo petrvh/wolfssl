@@ -17259,6 +17259,65 @@ int  wolfSSL_SSL_renegotiate_pending(WOLFSSL *s)
 
 #ifdef OPENSSL_EXTRA
 
+#if defined(HAVE_TLS_EXTENSIONS) && defined(HAVE_CUSTOM_TLS_EXTENSIONS)
+enum {
+    WOLFSSL_CUSTOM_EXT_SIDE_CLIENT = 0,
+    WOLFSSL_CUSTOM_EXT_SIDE_SERVER = 1
+};
+
+static int wolfSSL_CTX_add_custom_ext_internal(WOLFSSL_CTX* ctx,
+        unsigned int ext_type, byte side, wolfSSL_custom_ext_add_cb add_cb,
+        wolfSSL_custom_ext_free_cb free_cb, void* add_arg,
+        wolfSSL_custom_ext_parse_cb parse_cb, void* parse_arg)
+{
+    byte i;
+
+    if (ctx == NULL || add_cb == NULL || ext_type > 0xffffU) {
+        return BAD_FUNC_ARG;
+    }
+
+    for (i = 0; i < ctx->customExtensionsCount; i++) {
+        if (ctx->customExtensions[i].extType == (word16)ext_type &&
+                ctx->customExtensions[i].side == side) {
+            return WOLFSSL_FAILURE;
+        }
+    }
+
+    if (ctx->customExtensionsCount >= WOLFSSL_MAX_CUSTOM_EXTENSIONS) {
+        return WOLFSSL_FAILURE;
+    }
+
+    i = ctx->customExtensionsCount++;
+    ctx->customExtensions[i].extType = (word16)ext_type;
+    ctx->customExtensions[i].side = side;
+    ctx->customExtensions[i].addCb = add_cb;
+    ctx->customExtensions[i].freeCb = free_cb;
+    ctx->customExtensions[i].addArg = add_arg;
+    ctx->customExtensions[i].parseCb = parse_cb;
+    ctx->customExtensions[i].parseArg = parse_arg;
+
+    return WOLFSSL_SUCCESS;
+}
+
+int wolfSSL_CTX_add_client_custom_ext(WOLFSSL_CTX* ctx, unsigned int ext_type,
+        wolfSSL_custom_ext_add_cb add_cb, wolfSSL_custom_ext_free_cb free_cb,
+        void* add_arg, wolfSSL_custom_ext_parse_cb parse_cb, void* parse_arg)
+{
+    return wolfSSL_CTX_add_custom_ext_internal(ctx, ext_type,
+            WOLFSSL_CUSTOM_EXT_SIDE_CLIENT, add_cb, free_cb, add_arg,
+            parse_cb, parse_arg);
+}
+
+int wolfSSL_CTX_add_server_custom_ext(WOLFSSL_CTX* ctx, unsigned int ext_type,
+        wolfSSL_custom_ext_add_cb add_cb, wolfSSL_custom_ext_free_cb free_cb,
+        void* add_arg, wolfSSL_custom_ext_parse_cb parse_cb, void* parse_arg)
+{
+    return wolfSSL_CTX_add_custom_ext_internal(ctx, ext_type,
+            WOLFSSL_CUSTOM_EXT_SIDE_SERVER, add_cb, free_cb, add_arg,
+            parse_cb, parse_arg);
+}
+#endif /* HAVE_TLS_EXTENSIONS */
+
 long wolfSSL_clear_options(WOLFSSL* ssl, long opt)
 {
     WOLFSSL_ENTER("wolfSSL_clear_options");

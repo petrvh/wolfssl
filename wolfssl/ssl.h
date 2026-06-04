@@ -5703,6 +5703,28 @@ WOLFSSL_API void wolfSSL_CTX_set_ocsp_status_verify_cb(WOLFSSL_CTX* ctx,
         ocspVerifyStatusCb cb, void* cbArg);
 #endif
 
+#if defined(OPENSSL_EXTRA) && defined(HAVE_TLS_EXTENSIONS) && defined(HAVE_CUSTOM_TLS_EXTENSIONS)
+#ifndef WOLFSSL_MAX_CUSTOM_EXTENSIONS
+#define WOLFSSL_MAX_CUSTOM_EXTENSIONS 8
+#endif
+
+typedef int (*wolfSSL_custom_ext_add_cb)(WOLFSSL* ssl, unsigned int ext_type,
+    const unsigned char** out, size_t* outlen, int* al, void* add_arg);
+typedef void (*wolfSSL_custom_ext_free_cb)(WOLFSSL* ssl, unsigned int ext_type,
+    const unsigned char* out, void* add_arg);
+typedef int (*wolfSSL_custom_ext_parse_cb)(WOLFSSL* ssl, unsigned int ext_type,
+    const unsigned char* in, size_t inlen, int* al, void* parse_arg);
+
+WOLFSSL_API int wolfSSL_CTX_add_client_custom_ext(WOLFSSL_CTX* ctx,
+    unsigned int ext_type, wolfSSL_custom_ext_add_cb add_cb,
+    wolfSSL_custom_ext_free_cb free_cb, void* add_arg,
+    wolfSSL_custom_ext_parse_cb parse_cb, void* parse_arg);
+WOLFSSL_API int wolfSSL_CTX_add_server_custom_ext(WOLFSSL_CTX* ctx,
+    unsigned int ext_type, wolfSSL_custom_ext_add_cb add_cb,
+    wolfSSL_custom_ext_free_cb free_cb, void* add_arg,
+    wolfSSL_custom_ext_parse_cb parse_cb, void* parse_arg);
+#endif
+
 #if defined(OPENSSL_ALL) || defined(WOLFSSL_NGINX) || defined(WOLFSSL_HAPROXY) \
     || defined(OPENSSL_EXTRA) || defined(HAVE_LIGHTY)
 WOLFSSL_API WOLF_STACK_OF(WOLFSSL_CIPHER) *wolfSSL_get_ciphers_compat(const WOLFSSL *ssl);
